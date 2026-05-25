@@ -23,6 +23,35 @@ export const runCommand = new Command("run")
 
 			const orchestrator = new Orchestrator(llm);
 
+			// Wire up real-time feedback from communicator
+			const startTimes = new Map<string, number>();
+
+			orchestrator.onEvent("agent_spawned", (event) => {
+				const { taskId, role, title } = event.data as { taskId: string; role: string; title: string };
+				startTimes.set(taskId, Date.now());
+				console.log(`\u25b6 [${role}] Starting: "${title}"`);
+			});
+
+			if (options.detail === "dev") {
+				orchestrator.onEvent("tool_call", (event) => {
+					const { tool, args } = event.data as { tool: string; args?: string };
+					const agentId = event.agentId ?? "?";
+					console.log(`  \u21b3 ${tool}${args ? " " + args : ""}`);
+				});
+			}
+
+			orchestrator.onEvent("task_status_change", (event) => {
+				const { taskId, status, edits } = event.data as { taskId: string; status: string; edits?: number };
+				if (status === "completed") {
+					const elapsed = startTimes.has(taskId)
+						? ((Date.now() - startTimes.get(taskId)!) / 1000).toFixed(1)
+						: "?";
+					console.log(`\u2713 [${taskId}] Completed (${elapsed}s${edits ? `, ${edits} edits` : ""})`);
+				} else if (status === "failed") {
+					console.log(`\u2717 [${taskId}] Failed`);
+				}
+			});
+
 			console.log(`Running agent swarm: "${prompt}"\n`);
 
 			const result = await orchestrator.run(prompt, {

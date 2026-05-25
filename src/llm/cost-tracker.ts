@@ -1,4 +1,5 @@
 import { createChildLogger } from "../core/logger";
+import { getCostRates } from "./models";
 
 const log = createChildLogger("llm:cost");
 
@@ -19,30 +20,7 @@ export interface CostReport {
 
 export class CostTracker {
 	private usage: Array<TokenUsage & { agentId?: string }> = [];
-	private costRates = new Map<string, { input: number; output: number }>([
-		// Anthropic
-		["claude-opus-4-7", { input: 0.005, output: 0.025 }],
-		["claude-sonnet-4-6", { input: 0.003, output: 0.015 }],
-		["claude-haiku-4-5-20251001", { input: 0.001, output: 0.005 }],
-		// OpenAI
-		["gpt-5.5", { input: 0.005, output: 0.020 }],
-		["gpt-5.4", { input: 0.003, output: 0.012 }],
-		["gpt-5.4-mini", { input: 0.0004, output: 0.0016 }],
-		["o3", { input: 0.002, output: 0.008 }],
-		// DeepSeek
-		["deepseek-v4-flash", { input: 0.0001, output: 0.0004 }],
-		["deepseek-v4-pro", { input: 0.0003, output: 0.0012 }],
-		// Kimi / Moonshot
-		["kimi-k2.6", { input: 0.00095, output: 0.004 }],
-		["kimi-k2.5", { input: 0.0006, output: 0.002 }],
-		// xAI Grok
-		["grok-4.3", { input: 0.003, output: 0.015 }],
-		// Google Gemini
-		["gemini-2.5-pro", { input: 0.00125, output: 0.01 }],
-		["gemini-2.5-flash", { input: 0.00015, output: 0.0006 }],
-		["gemini-3.5-flash", { input: 0.0002, output: 0.0008 }],
-		// Ollama (local — free)
-	]);
+	private costRates = getCostRates();
 
 	track(model: string, inputTokens: number, outputTokens: number, agentId?: string): void {
 		this.usage.push({ model, inputTokens, outputTokens, timestamp: Date.now(), agentId });
@@ -56,8 +34,12 @@ export class CostTracker {
 		let totalCost = 0;
 
 		for (const u of this.usage) {
-			const rates = this.costRates.get(u.model) || { input: 0.003, output: 0.015 };
-			const cost = (u.inputTokens / 1000) * rates.input + (u.outputTokens / 1000) * rates.output;
+			const rates = this.costRates.get(u.model);
+			if (!rates) {
+				log.warn({ model: u.model }, "Unknown model in cost tracker, using zero cost");
+			}
+			const { input, output } = rates || { input: 0, output: 0 };
+			const cost = (u.inputTokens / 1000) * input + (u.outputTokens / 1000) * output;
 
 			totalInput += u.inputTokens;
 			totalOutput += u.outputTokens;

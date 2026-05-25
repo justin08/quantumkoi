@@ -7,7 +7,7 @@ const log = createChildLogger("code-intel:parser");
 
 export interface ParseResult {
 	symbols: Omit<SymbolNode, "id">[];
-	edges: Omit<SymbolEdge, "fromId" | "toId">[];
+	edges: Array<{ kind: EdgeKind; filePath: string; line: number; sourceName: string; targetName: string }>;
 	imports: Array<{ name: string; from: string; line: number }>;
 }
 
@@ -132,6 +132,8 @@ function parseTypeScript(
 					kind: "extends" as EdgeKind,
 					filePath,
 					line: lineNum,
+					sourceName: name,
+					targetName: extendsName,
 				});
 			}
 
@@ -141,6 +143,8 @@ function parseTypeScript(
 						kind: "implements" as EdgeKind,
 						filePath,
 						line: lineNum,
+						sourceName: name,
+						targetName: impl,
 					});
 				}
 			}
@@ -201,6 +205,8 @@ function parseTypeScript(
 							kind: "calls" as EdgeKind,
 							filePath,
 							line: j + 1,
+							sourceName: qualifiedName,
+							targetName: calledName,
 						});
 					}
 				}
@@ -309,7 +315,7 @@ function parsePython(
 			});
 
 			for (const base of bases) {
-				edges.push({ kind: "extends", filePath, line: lineNum });
+				edges.push({ kind: "extends", filePath, line: lineNum, sourceName: name, targetName: base });
 			}
 
 			currentClass = name;

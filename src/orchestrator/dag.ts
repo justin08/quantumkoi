@@ -48,6 +48,11 @@ export class DAG<T> {
 		if (node) node.status = "failed";
 	}
 
+	markPending(id: string): void {
+		const node = this.nodes.get(id);
+		if (node) node.status = "pending";
+	}
+
 	getReady(): Array<{ id: string; data: T }> {
 		const ready: Array<{ id: string; data: T }> = [];
 

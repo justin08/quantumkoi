@@ -7,6 +7,8 @@ import type { SessionEvent, SessionManifest, EventType } from "../types/session"
 
 const log = createChildLogger("session:recorder");
 
+export type RecordCallback = (event: Omit<SessionEvent, "sessionId" | "eventId">) => void;
+
 export class SessionRecorder {
 	readonly sessionId: SessionId;
 	private sessionDir: string;
@@ -15,6 +17,7 @@ export class SessionRecorder {
 	private eventCounter = 0;
 	private manifest: SessionManifest;
 	private closed = false;
+	private onRecordCallback: RecordCallback | null = null;
 
 	constructor(qkDir: string, prompt: string, sessionId?: SessionId) {
 		this.sessionId = sessionId || (randomUUID() as SessionId);
@@ -48,6 +51,10 @@ export class SessionRecorder {
 		log.info({ sessionId: this.sessionId }, "Session recording started");
 	}
 
+	onRecord(callback: RecordCallback): void {
+		this.onRecordCallback = callback;
+	}
+
 	record(event: Omit<SessionEvent, "sessionId" | "eventId">): void {
 		if (this.closed) {
 			log.warn("Attempted to record event on closed session");
@@ -67,6 +74,15 @@ export class SessionRecorder {
 		this.manifest.eventCount++;
 		if (event.type === "task_created") this.manifest.taskCount++;
 		if (event.type === "agent_spawned") this.manifest.agentCount++;
+
+		// Notify external listener
+		if (this.onRecordCallback) {
+			try {
+				this.onRecordCallback(event);
+			} catch {
+				// Don't let callback errors break recording
+			}
+		}
 	}
 
 	close(status: "completed" | "failed" = "completed"): void {

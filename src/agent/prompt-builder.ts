@@ -2,6 +2,7 @@ import type { AgentConfig, AgentContext } from "../types/agent";
 import type { Skill } from "../types/skill";
 import { getGuardrailsText } from "./guardrails";
 import { formatEditInstructions } from "../edit/format";
+import { matchSkillsForRole } from "../skills/matcher";
 
 export function buildSystemPrompt(
 	config: AgentConfig,
@@ -16,10 +17,9 @@ export function buildSystemPrompt(
 	parts.push(getRoleDescription(config.role));
 	parts.push("");
 
-	// Task
+	// Task (title only — full description is in the first user message)
 	parts.push(`## Task\n`);
-	parts.push(`**${context.task.title}**\n`);
-	parts.push(context.task.description);
+	parts.push(`**${context.task.title}**`);
 	parts.push("");
 
 	// Success Criteria
@@ -39,11 +39,18 @@ export function buildSystemPrompt(
 		parts.push("");
 	}
 
-	// Code Context
+	// Code Context (capped to prevent prompt bloat)
 	if (context.codeIntelSnapshot) {
-		parts.push(`## Code Context\n`);
-		parts.push(String(context.codeIntelSnapshot));
-		parts.push("");
+		const snapshot = String(context.codeIntelSnapshot);
+		if (snapshot.length <= 2000) {
+			parts.push(`## Code Context\n`);
+			parts.push(snapshot);
+			parts.push("");
+		} else {
+			parts.push(`## Code Context\n`);
+			parts.push(snapshot.slice(0, 2000) + "\n[...truncated]");
+			parts.push("");
+		}
 	}
 
 	// Memory Context
@@ -55,27 +62,27 @@ export function buildSystemPrompt(
 		parts.push("");
 	}
 
-	// Skills
-	if (skills.length > 0) {
+	// Skills — only inject relevant ones based on task description
+	const matchedSkills = matchSkillsForRole(context.task.description, skills, config.role);
+	if (matchedSkills.length > 0) {
 		parts.push(`## Active Skills\n`);
-		for (const skill of skills) {
+		for (const { skill } of matchedSkills.slice(0, 2)) {
 			parts.push(`### ${skill.name}\n`);
 			for (const step of skill.workflow) {
 				parts.push(`${step.number}. ${step.instruction}`);
-				if (step.verificationGate) {
-					parts.push(`   *Verify: ${step.verificationGate}*`);
-				}
 			}
 			parts.push("");
 		}
 	}
 
-	// Edit format
-	parts.push(formatEditInstructions());
-	parts.push("");
+	// Edit format — only include if task involves modifying existing files
+	if (context.task.artifacts.length > 0) {
+		parts.push(formatEditInstructions());
+		parts.push("");
+	}
 
-	// Guardrails (includes anti-rationalization)
-	parts.push(getGuardrailsText(skills));
+	// Guardrails (includes anti-rationalization from matched skills only)
+	parts.push(getGuardrailsText(matchedSkills.map((m) => m.skill)));
 
 	return parts.join("\n");
 }

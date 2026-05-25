@@ -5,6 +5,8 @@ import type { AgentConfig, AgentContext, AgentCompletion } from "../types/agent"
 import type { TaskNode } from "../types/task";
 import type { LLMProvider } from "../types/llm";
 import type { Skill } from "../types/skill";
+import type { CodeIntelEngine } from "../code-intel/index";
+import type { MemoryEngine } from "../memory/index";
 import { BaseAgent, type MessageHandler } from "./base";
 import { ArchitectAgent } from "./roles/architect";
 import { BackendAgent, FrontendAgent, QAAgent, SecurityAgent, DevOpsAgent } from "./roles/backend";
@@ -26,17 +28,23 @@ export class AgentManager {
 	private qkDir: string;
 	private llmProvider: LLMProvider;
 	private messageHandler: MessageHandler;
+	private codeIntel?: CodeIntelEngine;
+	private memory?: MemoryEngine;
 
 	constructor(
 		projectRoot: string,
 		qkDir: string,
 		llmProvider: LLMProvider,
 		messageHandler: MessageHandler,
+		codeIntel?: CodeIntelEngine,
+		memory?: MemoryEngine,
 	) {
 		this.projectRoot = projectRoot;
 		this.qkDir = qkDir;
 		this.llmProvider = llmProvider;
 		this.messageHandler = messageHandler;
+		this.codeIntel = codeIntel;
+		this.memory = memory;
 	}
 
 	async spawn(
@@ -54,6 +62,8 @@ export class AgentManager {
 		const context = buildAgentContext(role, task, {
 			worktreePath: worktree.path,
 			branchName: worktree.branch,
+			codeIntel: this.codeIntel,
+			memory: this.memory,
 		});
 		// Override with our generated ID
 		(context as { agentId: AgentId }).agentId = agentId;

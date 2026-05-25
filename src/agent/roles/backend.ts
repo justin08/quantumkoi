@@ -61,7 +61,21 @@ Test output, coverage reports, and build logs ARE evidence.`;
 	}
 
 	protected getTools(): ToolDefinition[] {
-		return getCodeAgentTools();
+		return [
+			...getCodeAgentTools(),
+			{
+				name: "run_tests",
+				description: "Run test suite and return results with optional coverage",
+				inputSchema: {
+					type: "object",
+					properties: {
+						testPattern: { type: "string", description: "Test file glob pattern (e.g. 'test/**/*.test.ts')" },
+						coverage: { type: "boolean", description: "Include coverage report" },
+					},
+					required: ["testPattern"],
+				},
+			},
+		];
 	}
 }
 
@@ -80,7 +94,28 @@ Provide specific remediation steps for each finding.`;
 	}
 
 	protected getTools(): ToolDefinition[] {
-		return getCodeAgentTools();
+		return [
+			...getCodeAgentTools(),
+			{
+				name: "audit_dependencies",
+				description: "Scan package.json dependencies for known vulnerabilities",
+				inputSchema: {
+					type: "object",
+					properties: {},
+				},
+			},
+			{
+				name: "scan_secrets",
+				description: "Scan files for hardcoded secrets, API keys, and credentials",
+				inputSchema: {
+					type: "object",
+					properties: {
+						path: { type: "string", description: "Directory to scan" },
+					},
+					required: ["path"],
+				},
+			},
+		];
 	}
 }
 
@@ -96,7 +131,20 @@ export class DevOpsAgent extends BaseAgent {
 	}
 
 	protected getTools(): ToolDefinition[] {
-		return getCodeAgentTools();
+		return [
+			...getCodeAgentTools(),
+			{
+				name: "validate_dockerfile",
+				description: "Check a Dockerfile for common issues (no USER, latest tag, missing .dockerignore, etc.)",
+				inputSchema: {
+					type: "object",
+					properties: {
+						path: { type: "string", description: "Path to the Dockerfile" },
+					},
+					required: ["path"],
+				},
+			},
+		];
 	}
 }
 

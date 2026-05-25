@@ -29,6 +29,8 @@ export interface ContentBlock {
 	toolCallId?: string;
 }
 
+export type StopReason = "end_turn" | "tool_use" | "max_tokens" | "stop_sequence";
+
 export interface CompletionChunk {
 	type: "text" | "tool_use_start" | "tool_use_input" | "tool_use_end" | "done";
 	text?: string;
@@ -36,6 +38,7 @@ export interface CompletionChunk {
 	toolInput?: string;
 	toolCallId?: string;
 	usage?: { inputTokens: number; outputTokens: number };
+	stopReason?: StopReason;
 }
 
 export interface ModelConfig {

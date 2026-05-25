@@ -61,30 +61,32 @@ export class MemoryStore {
 	addObservation(obs: Omit<Observation, "id">): string {
 		const id = randomUUID();
 
-		this.db.prepare(`
-			INSERT INTO observations (id, content, source, source_id, category, scope, confidence, confirmed_count, contradicted_count, created_at, last_seen_at, tags, metadata)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`).run(
-			id,
-			obs.content,
-			obs.source,
-			obs.sourceId ?? null,
-			obs.category,
-			obs.scope,
-			obs.confidence,
-			obs.confirmedCount,
-			obs.contradictedCount,
-			obs.createdAt,
-			obs.lastSeenAt,
-			JSON.stringify(obs.tags),
-			obs.metadata ? JSON.stringify(obs.metadata) : null,
-		);
+		const txn = this.db.transaction(() => {
+			this.db.prepare(`
+				INSERT INTO observations (id, content, source, source_id, category, scope, confidence, confirmed_count, contradicted_count, created_at, last_seen_at, tags, metadata)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`).run(
+				id,
+				obs.content,
+				obs.source,
+				obs.sourceId ?? null,
+				obs.category,
+				obs.scope,
+				obs.confidence,
+				obs.confirmedCount,
+				obs.contradictedCount,
+				obs.createdAt,
+				obs.lastSeenAt,
+				JSON.stringify(obs.tags),
+				obs.metadata ? JSON.stringify(obs.metadata) : null,
+			);
 
-		// Update FTS
-		this.db.prepare(
-			"INSERT INTO observations_fts (rowid, content, tags) VALUES ((SELECT rowid FROM observations WHERE id = ?), ?, ?)",
-		).run(id, obs.content, JSON.stringify(obs.tags));
+			this.db.prepare(
+				"INSERT INTO observations_fts (rowid, content, tags) VALUES ((SELECT rowid FROM observations WHERE id = ?), ?, ?)",
+			).run(id, obs.content, JSON.stringify(obs.tags));
+		});
 
+		txn();
 		return id;
 	}
 
@@ -163,21 +165,47 @@ export class MemoryStore {
 			fields.push("content = ?");
 			values.push(partial.content);
 		}
+		if (partial.tags !== undefined) {
+			fields.push("tags = ?");
+			values.push(JSON.stringify(partial.tags));
+		}
 
 		if (fields.length === 0) return;
 
 		values.push(id);
 		this.db.prepare(`UPDATE observations SET ${fields.join(", ")} WHERE id = ?`).run(...values);
+
+		// Sync FTS when content or tags change
+		if (partial.content !== undefined) {
+			this.db.prepare(
+				"UPDATE observations_fts SET content = ? WHERE rowid = (SELECT rowid FROM observations WHERE id = ?)",
+			).run(partial.content, id);
+		}
+		if (partial.tags !== undefined) {
+			this.db.prepare(
+				"UPDATE observations_fts SET tags = ? WHERE rowid = (SELECT rowid FROM observations WHERE id = ?)",
+			).run(JSON.stringify(partial.tags), id);
+		}
 	}
 
 	deleteObservation(id: string): void {
-		this.db.prepare("DELETE FROM observations WHERE id = ?").run(id);
+		const txn = this.db.transaction(() => {
+			this.db.prepare(
+				"DELETE FROM observations_fts WHERE rowid = (SELECT rowid FROM observations WHERE id = ?)",
+			).run(id);
+			this.db.prepare("DELETE FROM observations WHERE id = ?").run(id);
+		});
+		txn();
 	}
 
 	pruneObservations(minConfidence: number): number {
-		const result = this.db
-			.prepare("DELETE FROM observations WHERE confidence < ?")
-			.run(minConfidence);
+		const txn = this.db.transaction(() => {
+			this.db.prepare(
+				"DELETE FROM observations_fts WHERE rowid IN (SELECT rowid FROM observations WHERE confidence < ?)",
+			).run(minConfidence);
+			return this.db.prepare("DELETE FROM observations WHERE confidence < ?").run(minConfidence);
+		});
+		const result = txn();
 		return result.changes;
 	}
 

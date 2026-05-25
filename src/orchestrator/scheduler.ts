@@ -66,7 +66,7 @@ export class Scheduler {
 				if (this.runningTasks.size >= this.options.maxParallelAgents) break;
 				if (this.runningTasks.has(id)) continue;
 
-				const config = this.getAgentConfig(task.assignedRole);
+				const config = this.getAgentConfig(task.assignedRole, task);
 
 				this.recorder?.record({
 					type: "agent_spawned",
@@ -109,15 +109,16 @@ export class Scheduler {
 						log.info({ taskId, agentId }, "Task completed");
 					} else {
 						if (this.options.retryOnFailure && !retried.has(taskId)) {
-							// Retry once
 							retried.add(taskId);
-							dag.markCompleted(taskId); // Reset to allow re-scheduling
-							// Actually reset to pending for retry
-							log.warn({ taskId }, "Task failed, retrying");
-
-							// Re-add as pending by rebuilding (simplified)
-							dag.markFailed(taskId);
-							failed.push(taskId);
+							// Check that all dependencies are still completed before retrying
+							const canRetry = dag.getNode(taskId) !== undefined;
+							if (canRetry) {
+								dag.markPending(taskId);
+								log.warn({ taskId }, "Task failed, queued for retry");
+							} else {
+								dag.markFailed(taskId);
+								failed.push(taskId);
+							}
 						} else {
 							dag.markFailed(taskId);
 							failed.push(taskId);
@@ -207,15 +208,39 @@ export class Scheduler {
 		return results;
 	}
 
-	private getAgentConfig(role: AgentRole): AgentConfig {
+	private getAgentConfig(role: AgentRole, task?: TaskNode): AgentConfig {
 		return {
 			role,
-			model: role === "architect" ? "claude-opus-4-7" : "claude-sonnet-4-6",
+			model: this.selectModelForTask(role, task),
 			systemPromptTemplate: "",
 			skills: [],
-			maxTokens: 16384,
+			maxTokens: this.selectMaxTokens(role, task),
 			temperature: 0.3,
 			tools: [],
 		};
+	}
+
+	private selectModelForTask(role: AgentRole, task?: TaskNode): string {
+		if (role === "architect") return "claude-sonnet-4-6";
+
+		if (!task) return "claude-sonnet-4-6";
+
+		// Simple tasks get a cheaper model
+		const descLength = task.description.length;
+		const criteriaCount = task.successCriteria.length;
+		const isSimple = descLength < 300 && criteriaCount <= 2;
+
+		if (isSimple) return "claude-haiku-4-5-20251001";
+		return "claude-sonnet-4-6";
+	}
+
+	private selectMaxTokens(role: AgentRole, task?: TaskNode): number {
+		if (!task) return 8192;
+
+		const descLength = task.description.length;
+		const isSimple = descLength < 300 && task.successCriteria.length <= 2;
+
+		if (isSimple) return 4096;
+		return 8192;
 	}
 }

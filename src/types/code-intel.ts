@@ -42,6 +42,8 @@ export interface SymbolEdge {
 	kind: EdgeKind;
 	filePath: string;
 	line: number;
+	sourceName?: string;
+	targetName?: string;
 }
 
 export type ArchitecturalLayer =

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { AgentId, AgentRole } from "../types/core";
 import type { AgentContext } from "../types/agent";
 import type { TaskNode } from "../types/task";
+import type { CodeIntelEngine } from "../code-intel/index";
+import type { MemoryEngine } from "../memory/index";
 import { createChildLogger } from "../core/logger";
 
 const log = createChildLogger("agent:context");
@@ -13,6 +15,8 @@ export interface ContextBuilderOptions {
 	memories?: unknown[];
 	skills?: unknown[];
 	guardrails?: string;
+	codeIntel?: CodeIntelEngine;
+	memory?: MemoryEngine;
 }
 
 export function buildAgentContext(
@@ -32,6 +36,8 @@ export function buildAgentContext(
 		memories: options.memories ?? [],
 		skills: options.skills ?? [],
 		guardrails: options.guardrails ?? "",
+		codeIntel: options.codeIntel,
+		memory: options.memory,
 	};
 
 	log.debug({ agentId, role, taskId: task.id }, "Agent context built");

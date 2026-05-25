@@ -63,21 +63,24 @@ export function contradictObservation(store: MemoryStore, id: string): void {
 
 export function decayAll(store: MemoryStore, decayDays: number = 30): number {
 	const cutoff = Date.now() - decayDays * 24 * 60 * 60 * 1000;
-	const stale = store.getByScope("project").filter((o) => o.lastSeenAt < cutoff);
-
 	let decayed = 0;
-	for (const obs of stale) {
-		const daysSince = (Date.now() - obs.lastSeenAt) / (24 * 60 * 60 * 1000);
-		const newConfidence = calculateConfidence(
-			obs.confirmedCount,
-			obs.contradictedCount,
-			daysSince,
-			decayDays,
-		);
 
-		if (newConfidence !== obs.confidence) {
-			store.updateObservation(obs.id, { confidence: newConfidence });
-			decayed++;
+	for (const scope of ["project", "agent", "user"]) {
+		const stale = store.getByScope(scope).filter((o) => o.lastSeenAt < cutoff);
+
+		for (const obs of stale) {
+			const daysSince = (Date.now() - obs.lastSeenAt) / (24 * 60 * 60 * 1000);
+			const newConfidence = calculateConfidence(
+				obs.confirmedCount,
+				obs.contradictedCount,
+				daysSince,
+				decayDays,
+			);
+
+			if (newConfidence !== obs.confidence) {
+				store.updateObservation(obs.id, { confidence: newConfidence });
+				decayed++;
+			}
 		}
 	}
 

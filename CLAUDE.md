@@ -22,32 +22,38 @@ QuantumKoi is a CLI tool (`qk`) that orchestrates multiple specialized AI agents
 | Type definitions | **Complete** — all core types defined | `src/types/*.ts` |
 | Code Intelligence (structural) | **Working** — indexes TS/JS/Python, FTS5 search, callers/callees | `src/code-intel/` |
 | Hash-Anchored Edit System | **Working** — hasher, anchor resolver, edit applier, conflict detection | `src/edit/` |
-| Agent Framework | **Scaffolded** — base class, 6 roles, worktree isolation, guardrails, prompt builder | `src/agent/` |
-| DAG Orchestrator | **Scaffolded** — DAG, planner, scheduler, merger, communicator | `src/orchestrator/` |
-| Memory System | **Working** — SQLite store, confidence scoring, lifecycle hooks, lesson extraction | `src/memory/` |
-| Skills System | **Working** — markdown parser, validator, matcher, 4 built-in skills | `src/skills/` |
-| Session Replay | **Working** — JSONL recorder, replayer with filtering | `src/session/` |
-| LLM Router | **Working** — 7 providers, cost tracking, model selection | `src/llm/` |
+| Agent Framework | **Working** — structured tool-call loop, real code-intel/memory integration, 6 roles, worktree isolation | `src/agent/` |
+| DAG Orchestrator | **Working** — DAG, planner, scheduler with retry, merger with dependency-ordered merge + auto-resolve, communicator | `src/orchestrator/` |
+| Memory System | **Working** — SQLite store, confidence scoring, FTS sync, lifecycle hooks, lesson extraction | `src/memory/` |
+| Skills System | **Working** — markdown parser, validator, matcher with relevance filtering, 4 built-in skills | `src/skills/` |
+| Session Replay | **Working** — JSONL recorder with onRecord callback, replayer with filtering | `src/session/` |
+| LLM Router | **Working** — 7 providers, structured tool-call streaming, shared model registry, cost tracking, smart model routing | `src/llm/` |
+| Token Efficiency | **Working** — prompt caching, preventive rate limiter, tool result truncation, in-agent compaction, token budget | `src/llm/rate-limiter.ts`, `src/agent/base.ts` |
 | Context Compaction | **Basic** — simple turn compression, preserves key patterns | `src/session/compactor.ts` |
-| Tests | **38 passing** — edit system, skills parser, memory confidence, compactor | `test/` |
+| Tests | **92 passing** — edit system, skills parser/matcher, memory store/confidence, DAG, scheduler, LLM router/cost-tracker, code-intel graph, compactor | `test/` |
 
 ### What's a Stub / Needs Real Implementation
 
-These are the areas where the code structure exists but the logic is placeholder:
+1. **Structural parser** — `src/code-intel/structural/parser.ts` uses regex-based extraction, not tree-sitter. Works for basic symbol extraction but misses complex patterns (nested functions, decorators, computed properties).
 
-1. **Architect agent planning** — `src/orchestrator/index.ts:runArchitect()` currently returns a hardcoded single-task plan instead of actually running the Architect agent to decompose a prompt into a multi-task DAG. This is the most critical gap.
+2. **Semantic search** — `src/code-intel/semantic/` has an in-memory vector store and stub embedder. No real embedding model integration. Works as scaffolding only.
 
-2. **Agent tool-use loop** — `src/agent/base.ts:execute()` has the LLM conversation loop but `parseResponse()` uses naive regex to detect tool calls. Needs proper structured tool-call handling matching each provider's format (Anthropic uses `tool_use` content blocks, OpenAI uses `tool_calls` on the message).
+3. **Context compaction** — `src/session/compactor.ts` does simple turn truncation with pattern matching. Should use an LLM call to intelligently summarize.
 
-3. **Code intelligence for agents** — `src/agent/base.ts:toolQuerySymbols()` and `toolRetain()`/`toolRecall()` return stub strings. Need to wire these to `CodeIntelEngine` and `MemoryEngine` instances.
+### What Was Fixed (May 2026)
 
-4. **Structural parser** — `src/code-intel/structural/parser.ts` uses regex-based extraction, not tree-sitter. Works for basic symbol extraction but misses complex patterns (nested functions, decorators, computed properties). Edge detection (which function calls which) is incomplete — edges are created but not linked to symbol IDs.
+These were all previously broken/stub and are now working:
 
-5. **Semantic search** — `src/code-intel/semantic/` has an in-memory vector store and stub embedder. No real embedding model integration (Voyage, OpenAI embeddings). Works as scaffolding only.
-
-6. **Context compaction** — `src/session/compactor.ts` does simple turn truncation with pattern matching. Should use an LLM call to intelligently summarize while preserving critical context.
-
-7. **Merge conflict resolution** — `src/orchestrator/merger.ts` detects conflicts and aborts. Should spawn a dedicated resolution agent or attempt auto-resolution for non-overlapping changes.
+- **Edge insertion in code-intel graph** — Edges now inserted with sourceName/targetName resolution. `qk index` shows edges > 0.
+- **Scheduler retry logic** — `DAG.markPending()` added, failed tasks actually re-enter the ready queue.
+- **Memory store FTS sync** — All CRUD operations wrapped in transactions, FTS stays in sync on update/delete/prune.
+- **Merge conflict resolution** — Dependency-ordered merge (topological sort), auto-resolve attempted for non-overlapping conflicts, merge results recorded in session.
+- **Agent role differentiation** — QA has `run_tests`, Security has `audit_dependencies`/`scan_secrets`, DevOps has `validate_dockerfile`.
+- **Evidence collection** — Real evidence tracked from tool calls (test results, file changes, type-check output).
+- **Cost tracker** — Shared model registry (`src/llm/models.ts`), unknown models warn + zero cost instead of silent Sonnet fallback.
+- **Skill matcher** — Score capped at 1.0, threshold raised to 0.5, only matched skills injected into prompts.
+- **Confidence decay** — Now iterates all scopes (project, agent, user), not just project.
+- **CLI real-time feedback** — `run.ts` subscribes to recorder events, shows agent spawns/completions/failures live.
 
 ---
 
@@ -115,14 +121,16 @@ src/session/                 Event recording and replay
 
 src/llm/                     Multi-provider LLM routing
   ├── index.ts               LLMRouter: auto-registers providers from env vars
-  ├── router.ts              Model registry (20+ models), task-type selection
-  ├── cost-tracker.ts        Per-model, per-agent token/cost tracking
+  ├── models.ts              Shared MODEL_REGISTRY + getCostRates() (single source of truth)
+  ├── router.ts              Model selection by task type, cost sensitivity, provider preference
+  ├── cost-tracker.ts        Per-model, per-agent token/cost tracking (uses shared registry)
+  ├── rate-limiter.ts        Preventive sliding-window rate limiter (blocks before 429)
   └── providers/
-        ├── anthropic.ts     Native Anthropic SDK (streaming)
+        ├── anthropic.ts     Native Anthropic SDK (streaming, prompt caching)
         ├── openai.ts        Native OpenAI SDK (streaming)
-        ├── gemini.ts        Native @google/genai SDK (streaming)
+        ├── gemini.ts        Native @google/genai SDK (streaming, tool calls)
         ├── openai-compatible.ts  Generic: DeepSeek, Kimi, Grok, Ollama (just set baseURL)
-        └── base.ts          Abstract base with token estimation
+        └── base.ts          Abstract base, chatWithRetry (exponential backoff), error classification
 ```
 
 ---
@@ -143,6 +151,10 @@ src/llm/                     Multi-provider LLM routing
 
 7. **Provider auto-registration** — Set an env var, the provider appears. `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `OLLAMA_ENABLED=true`, etc. No config file edits needed.
 
+8. **Token efficiency is a first-class concern** — Every layer caps output: tool results truncated at source (200 lines read, 3K chars command), conversation compacted after iteration 5, token budget hard-capped at 50K per agent, prompt caching via `cache_control`, preventive rate limiting, Haiku for simple tasks, single-agent mode skips architect entirely for simple prompts. Consecutive failure abort (3 strikes) prevents stuck agents from burning tokens.
+
+9. **Simple task fast path** — Prompts under 80 words with no multi-role keywords skip the architect entirely. One agent, no DAG, no merge overhead. This is the path for ~80% of real usage.
+
 ---
 
 ## Conventions
@@ -160,26 +172,18 @@ src/llm/                     Multi-provider LLM routing
 
 ## What to Build Next (Priority Order)
 
-### P0 — Make `qk run` Actually Work End-to-End
+### P0 — End-to-End Hardening
 
-This is the critical path. Right now `qk run` creates a stub single-task plan. The goal is:
+Core wiring works end-to-end (tested with real API key): architect produces valid plans, agents spawn in worktrees, use tools, complete tasks, and merge output. Simple tasks route to single-agent mode (no architect). Key areas to harden:
 
-1. **Wire Architect agent to LLM** — `src/orchestrator/index.ts:runArchitect()` should spawn an actual Architect agent, send the user prompt, and parse its structured JSON plan into a TaskDAG. The Architect's system prompt and expected output format are already defined in `src/agent/roles/architect.ts`.
-
-2. **Fix agent tool-call parsing** — `src/agent/base.ts:parseResponse()` needs to handle real tool calls from the LLM response. For Anthropic, tool calls come as `tool_use` content blocks in the response. For OpenAI-compatible, they come as `tool_calls` on the assistant message. The current regex approach won't work with real API responses.
-
-3. **Connect agent tools to real systems** — In `src/agent/base.ts`, wire:
-   - `toolQuerySymbols()` → `CodeIntelEngine.search()`
-   - `toolRetain()` → `MemoryEngine.addObservation()`
-   - `toolRecall()` → `MemoryEngine.search()`
-   
-4. **Test with a real API key** — Set `ANTHROPIC_API_KEY`, run `qk init && qk index && qk run "create a hello world express server"`, debug the full flow.
+- **Test with higher rate limits** — Current test used a 30K tokens/min key. With higher limits, parallel agents won't 429.
+- **Improve agent task completion rate** — Agents sometimes loop without making progress. Consider adding "stuck detection" that aborts if no new files/edits after 3 iterations.
 
 ### P1 — Tree-Sitter Parser
 
 Replace `src/code-intel/structural/parser.ts` regex extraction with real tree-sitter. This fixes:
 - Nested function detection
-- Proper call graph edges (currently edges are created but not linked to source/target symbol IDs)
+- Proper call graph edges
 - Decorator support
 - Complex TypeScript patterns (generics, conditional types)
 
@@ -249,17 +253,17 @@ router.registerProvider("my-provider", "https://api.example.com/v1", "sk-...");
 ## File Counts
 
 - `src/` — 83 TypeScript files (~7,000 lines)
-- `test/` — 5 test files (38 tests, 63 assertions)
+- `test/` — 12 test files (92 tests, 172 assertions)
 - `src/skills/built-in/` — 4 markdown skill files
 - `assets/` — logo
 
 ## Commands to Verify Everything Works
 
 ```bash
-bun test                          # 38 tests pass
+bun test                          # 92 tests pass
 bun run bin/qk.ts --help          # CLI prints all 9 commands
 bun run bin/qk.ts init            # Creates .qk/ with config.toml
-bun run bin/qk.ts index           # Indexes codebase (76 files, 335 symbols)
-bun run bin/qk.ts query BaseAgent # Finds 7 symbols with inheritance chain
+bun run bin/qk.ts index           # Indexes codebase (97 files, 512 symbols, 22 edges)
+bun run bin/qk.ts query BaseAgent # Finds symbols with callers/callees
 bun run bin/qk.ts skills list     # Shows 4 built-in skills
 ```

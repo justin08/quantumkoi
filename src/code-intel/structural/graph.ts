@@ -93,6 +93,14 @@ export class SymbolGraph {
 			VALUES (?, ?, ?, ?, ?)
 		`);
 
+		for (const edge of result.edges) {
+			const fromId = symbolIds.get(edge.sourceName);
+			const toId = symbolIds.get(edge.targetName);
+			if (fromId && toId) {
+				insertEdge.run(fromId, toId, edge.kind, edge.filePath, edge.line);
+			}
+		}
+
 		// Record file
 		setFileRecord(this.db, filePath, hash, language);
 

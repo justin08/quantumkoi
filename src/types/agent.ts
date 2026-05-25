@@ -1,6 +1,8 @@
 import type { AgentId, AgentRole, TaskId } from "./core";
 import type { TaskNode } from "./task";
 import type { HashAnchoredEdit } from "./edit";
+import type { CodeIntelEngine } from "../code-intel/index";
+import type { MemoryEngine } from "../memory/index";
 
 export interface AgentConfig {
 	role: AgentRole;
@@ -22,6 +24,8 @@ export interface AgentContext {
 	memories: unknown[];
 	skills: unknown[];
 	guardrails: string;
+	codeIntel?: CodeIntelEngine;
+	memory?: MemoryEngine;
 }
 
 export interface AgentMessage {

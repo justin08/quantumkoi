@@ -21,7 +21,7 @@ export function matchSkills(taskDescription: string, skills: Skill[]): SkillMatc
 
 			// Exact substring match
 			if (descLower.includes(triggerLower)) {
-				const score = triggerLower.length / descLower.length + 0.5;
+				const score = Math.min(1.0, triggerLower.length / descLower.length + 0.3);
 				if (score > bestScore) {
 					bestScore = score;
 					bestTrigger = trigger;
@@ -40,7 +40,7 @@ export function matchSkills(taskDescription: string, skills: Skill[]): SkillMatc
 			}
 		}
 
-		if (bestScore > 0.3) {
+		if (bestScore > 0.5) {
 			matches.push({ skill, score: bestScore, matchedTrigger: bestTrigger });
 		}
 	}
